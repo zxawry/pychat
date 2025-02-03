@@ -1,0 +1,219 @@
+#!/usr/bin/env python
+
+import asyncio
+import uuid
+import json
+import hashlib
+import base64
+import secrets
+
+from websockets.asyncio.server import serve
+
+USERS = {}
+
+TEXTS = {
+	"INVITE_SELF": "Why would you want to invite yourself?",
+	"INVITE_NOT_FOUND": "Could not find user in channel",
+	"JOIN_TAKEN_NICK": "Nickname taken",
+	"JOIN_INVALID_NICK": "Nickname must consist of up to 24 letters, numbers, and underscores"
+}
+
+SALT = "wot?"
+
+def is_name_valid(text):
+	# no more than 24 characters
+	if len(text) > 24:
+		return False
+
+	# ignore underscores because valid
+	text = text.replace("_", "")
+
+	# what remains must be alpha-numeric
+	return text.isalnum()
+	
+def get_hash(text):
+	sha = hashlib.sha256()
+	sha.update(text.encode() + SALT.encode())
+	return base64.urlsafe_b64encode(sha.digest()).decode()[:6]
+
+def get_address(websocket):
+	proxied_address = (websocket.request and websocket.request.headers.get("X-Forwarded-For"))
+	logical_address = (websocket.remote_address and websocket.remote_address[0])
+	return (proxied_address or logical_address)
+
+def is_nick_taken(nick, channel):
+	for user in USERS.values():
+		if user['channel'] == channel:
+			if user['nick'].lower() == nick.lower():
+				return True
+	return false
+
+async def _send(data, user):
+	websocket = user['socket']
+	await websocket.send(json.dumps(data))
+
+async def _broadcast(data, channel):
+	for user in USERS.values():
+		if channel == user.get('channel'):
+			await _send(data, user)
+
+async def ping(user, args):
+	texts = []
+	for _auth, _user in USERS.items():
+		text = []
+		text.append(f"nick: {_user['nick']}")
+		text.append(f"trip: {_user['trip']}")
+		text.append(f"channel: {_user['channel']}")
+		text.append(f"id: {_auth}")
+
+		texts.append(", ".join(text))
+
+	await _send({'cmd': 'info', 'text': "\n".join(texts)}, user)
+
+async def join(user, args):
+	channel = args['channel']
+	nick = args['nick']
+
+	if user['nick']:
+		# already joined
+		return
+
+	channel = channel.strip()
+	if not channel:
+		# must join a non-blank channel
+		return
+
+	# process nick and password
+	nick, _, password = nick.partition("#")
+
+	nick = nick.strip()
+	if not is_name_valid(nick):
+		await _send({'cmd': 'warn', 'text': TEXTS['JOIN_INVALID_NICK'] }, user)
+		return
+
+	if password:
+		user['trip'] = get_hash(password)
+
+	# check if nickname is taken
+	for _user in USERS.values():
+		if _user['channel'] == channel:
+			if _user['nick'].lower() == nick.lower():
+				await _send({'cmd': 'warn', 'text': TEXTS['JOIN_TAKEN_NICK'] }, user)
+				return
+
+	# announce the new user
+	await _broadcast({'cmd': 'onlineAdd', 'nick': nick }, channel)
+
+	# finally you can join the channel
+	user['channel'] = channel
+	user['nick'] = nick
+
+	# inform the new user about online users
+	nicks = []
+	for _user in USERS.values():
+		if _user['channel'] == channel:
+			nicks.append(_user['nick'])
+	await _send({'cmd': 'onlineSet', 'nicks': nicks }, user)
+
+async def chat(user, args):
+	text = args['text']
+
+	# no point in chatting if not in a channel
+	if not user['channel']:
+		return
+
+	# strip all whitespaces
+	text = " ".join(text.split())
+	
+	data = { 'cmd': 'chat', 'nick': user['nick'], 'text': text }
+	if user['trip']:
+		data['trip'] = user['trip']
+
+	await _broadcast(data, user['channel'])
+
+async def emote(user, args):
+	# TODO:
+	print(f"[debug] emote request received from {user['nick']}: {args}")
+	return
+
+async def invite(user, args):
+	print(f"[debug] invite request received from {user['nick']}: {args}")
+	nick = args['nick']
+
+	# no invites before joining
+	if not user['channel']:
+		return
+
+	friend = None
+	for _user in USERS.values():
+		if _user['channel'] == user['channel'] and _user['nick'] == nick:
+			friend = _user
+			break
+
+	if not friend:
+		await _send({'cmd': 'warn', 'text': TEXTS['INVITE_NOT_FOUND'] }, user)
+		return
+	
+	if friend == user:
+		await _send({'cmd': 'warn', 'text': TEXTS['INVITE_SELF'] }, user)
+		return
+
+	channel = secrets.token_urlsafe(6)
+	await _send({'cmd': 'info', 'text': f"You invited {friend['nick']} to ?{channel}"}, user)
+	await _send({'cmd': 'info', 'text': f"{user['nick']} invited you to ?{channel}"}, friend)
+
+async def whisper(user, args):
+	# TODO:
+	print(f"[debug] whisper request received from {user['nick']}: {args}")
+	return
+
+async def disconnect(user):
+	if user['channel']:
+		await _broadcast({'cmd': 'onlineRemove', 'nick': user['nick'] }, user['channel'])
+
+	user['channel'] = None
+	user['nick'] = None
+	user['trip'] = None
+
+async def handler(websocket):
+	global USERS
+
+	try:
+		auth = uuid.uuid4()
+		user = { 'socket': websocket, 'nick': None, 'channel': None, 'trip': None }
+		USERS[auth] = user
+
+		print(f"[debug] connection received: {auth} -> {get_address(websocket)}")
+
+		async for message in websocket:
+			args = json.loads(message)
+			match args['cmd']:
+				case "join":
+					await join(user, args)
+				case "chat":
+					await chat(user, args)
+				case "emote":
+					await emote(user, args)
+				case "invite":
+					await invite(user, args)
+				case "whisper":
+					await whisper(user, args)
+				case "ping":
+					await ping(user, args)
+				case _:
+					print(f"[debug] invalid command: {args}")
+
+	except Exception as e:
+		raise e
+
+	finally:
+		del USERS[auth]
+		await disconnect(user)
+		print(f"[debug] connection closed: {auth} -> {get_address(websocket)}")
+
+async def main():
+	async with serve(handler, "localhost", 6060):
+		await asyncio.get_running_loop().create_future() # run forever
+
+if __name__ == "__main__":
+	asyncio.run(main())

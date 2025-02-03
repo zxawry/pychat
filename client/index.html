@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="utf-8">
+    <title>hack.chat</title>
+    <link rel="stylesheet" href="style.css">
+    <link id="scheme-link" rel="stylesheet" href="schemes/atelier-dune.css">
+  </head>
+  <body>
+    <div class="container">
+      <div id="messages" class="messages"></div>
+    </div>
+    <footer id="footer">
+      <div class="container">
+        <form id="chatform" class="messages">
+          <textarea id="chatinput" autocomplete="off" autofocus></textarea>
+        </form>
+      </div>
+    </footer>
+    <nav id="sidebar">
+      <div id="sidebar-content" class="hidden">
+        <h4>Settings</h4>
+        <p>
+          <input id="pin-sidebar" type="checkbox">
+          <label for="pin-sidebar">Pin sidebar</label>
+        </p>
+        <p>
+          <input id="joined-left" type="checkbox" checked>
+          <label for="joined-left">Join/left notify</label>
+        </p>
+        <hr>
+        <h4>Color scheme</h4>
+        <select id="scheme-selector"></select>
+        <hr>
+        <p>
+          <button id="clear-messages">Clear messages</button>
+        </p>
+        <hr>
+        <h4>Users online</h4>
+        <p>(Click user to invite)</p>
+        <ul id="users"></ul>
+      </div>
+    </nav>
+    <script src="client.js"></script>
+  </body>
+</html>
