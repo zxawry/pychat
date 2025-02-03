@@ -12,6 +12,8 @@ from websockets.asyncio.server import serve
 USERS = {}
 
 TEXTS = {
+	"WHISPER_NOT_FOUND": "Could not find user in channel",
+	"UNKNOWN_COMMAND": "Unknown command",
 	"INVITE_SELF": "Why would you want to invite yourself?",
 	"INVITE_NOT_FOUND": "Could not find user in channel",
 	"JOIN_TAKEN_NICK": "Nickname taken",
@@ -60,6 +62,9 @@ async def _broadcast(data, channel):
 async def ping(user, args):
 	# do nothing here for now
 	return
+
+async def _unknown(user, args):
+	await _send({'cmd': 'warn', 'text': TEXTS['UNKNOWN_COMMAND'] }, user)
 
 async def join(user, args):
 	channel = args['channel']
@@ -128,7 +133,6 @@ async def emote(user, args):
 	return
 
 async def invite(user, args):
-	print(f"[debug] invite request received from {user['nick']}: {args}")
 	nick = args['nick']
 
 	# no invites before joining
@@ -153,10 +157,72 @@ async def invite(user, args):
 	await _send({'cmd': 'info', 'text': f"You invited {friend['nick']} to ?{channel}"}, user)
 	await _send({'cmd': 'info', 'text': f"{user['nick']} invited you to ?{channel}"}, friend)
 
+async def _whisper(user, args):
+	payload = args['text']
+	input = payload.split(" ")
+
+	# remove the command name from the list
+	cmd = input.pop(0)
+	if cmd != "/whisper" and cmd != "/w":
+		await _send({'cmd': 'warn', 'text': f"It ended up somewhere, it shouldn't have!"}, user )
+		return
+
+	# nick is required, empty text is handled later
+	if len(input) < 1:
+		await _send({'cmd': 'warn', 'text': f"usage: /w $nick $text"}, user )
+		return
+
+	# remove "@" from the nick just in case
+	nick = input.pop(0)
+	nick = nick.replace("@", "")
+
+	# rejoin rest of the input as text again
+	text = " ".join(input)
+
+	await whisper(user, {'cmd': 'whisper', 'channel': user['channel'], 'nick': nick, 'text': text})
+
 async def whisper(user, args):
-	# TODO:
-	print(f"[debug] whisper request received from {user['nick']}: {args}")
-	return
+	nick = args['nick']
+	text = args['text']
+
+	# TODO: add a method to preserve newlines while removing whitespaces
+	# NOTE: this pattern is also needed in 'chat' routine
+	# strip all whitespaces
+	text = " ".join(text.split())
+
+	# TODO: may use 'isempty' here
+	# NOTE: this pattern is also needed somewhere else
+	# no need to send empty text
+	if not text:
+		return
+
+	# TODO: need to find user here, perhaps we need a method for this
+	# NOTE: this pattern is also needed in 'invite' routine
+	target = None
+	for _user in USERS.values():
+		if _user['channel'] == user['channel'] and _user['nick'] == nick:
+			target = _user
+			break
+
+	if not target:
+		await _send({'cmd': 'warn', 'text': TEXTS['WHISPER_NOT_FOUND'] }, user)
+		return
+
+	# NOTE: using the legacy form of 'whisper' response
+	args.clear()
+	args['cmd'] = 'info'
+	args['type'] = 'whisper'
+	args['text'] = f"You whispered to {target['nick']}: {text}"
+	await _send(args, user)
+
+	# NOTE: using the legacy form of 'whisper' response
+	args.clear()
+	args['cmd'] = 'info'
+	args['type'] = 'whisper'
+	args['from'] = user['nick']
+	args['trip'] = user['trip']
+	args['text'] = f"{user['nick']} whispered: {text}"
+	await _send(args, target)
 
 async def disconnect(user):
 	if user['channel']:
@@ -178,6 +244,16 @@ async def handler(websocket):
 
 		async for message in websocket:
 			args = json.loads(message)
+
+			# check for inline commands within texts
+			if args['cmd'] == "chat" and args['text'].startswith("/"):
+				if args['text'].startswith("/whisper ") or args['text'].startswith("/w "):
+					await _whisper(user, args)
+				else:
+					await _unknown(user, args)
+				continue
+
+			# dispacth regularly according to 'cmd'
 			match args['cmd']:
 				case "join":
 					await join(user, args)
