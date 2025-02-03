@@ -58,17 +58,8 @@ async def _broadcast(data, channel):
 			await _send(data, user)
 
 async def ping(user, args):
-	texts = []
-	for _auth, _user in USERS.items():
-		text = []
-		text.append(f"nick: {_user['nick']}")
-		text.append(f"trip: {_user['trip']}")
-		text.append(f"channel: {_user['channel']}")
-		text.append(f"id: {_auth}")
-
-		texts.append(", ".join(text))
-
-	await _send({'cmd': 'info', 'text': "\n".join(texts)}, user)
+	# do nothing here for now
+	return
 
 async def join(user, args):
 	channel = args['channel']
