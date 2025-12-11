@@ -256,14 +256,12 @@ async def handler(websocket):
 
 			# check for inline commands within texts
 			if args['cmd'] == "chat" and args['text'].startswith("/"):
-				if args['text'].startswith("/whisper ") or args['text'].startswith("/w "):
-					await _whisper(user, args)
-				else:
-					await _unknown(user, args)
-				continue
+				cmd = args['text'].partition(" ")[0]
+			else:
+				cmd = args['cmd']
 
 			# dispacth regularly according to 'cmd'
-			match args['cmd']:
+			match cmd:
 				case "join":
 					await join(user, args)
 				case "chat":
@@ -276,8 +274,13 @@ async def handler(websocket):
 					await whisper(user, args)
 				case "ping":
 					await ping(user, args)
+				case "/whisper" | "/w":
+					await _whisper(user, args)
 				case _:
 					print(f"[debug] invalid command: {args}")
+					# also warn user for inline commands
+					if args['cmd'] == "chat":
+						await _unknown(user, args)
 
 	except ConnectionClosed as e:
 		print(f"[debug] connection closed: {auth} -> {get_address(websocket)}")
