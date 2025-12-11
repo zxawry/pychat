@@ -161,31 +161,39 @@ async def invite(user, args):
 
 async def _whisper(user, args):
 	payload = args['text']
-	input = payload.split(" ")
 
-	# remove the command name from the list
-	cmd = input.pop(0)
+	# extract command from payload
+	cmd, _, payload = payload.partition(" ")
+	# double-check if the command is valid
 	if cmd != "/whisper" and cmd != "/w":
 		await _send({'cmd': 'warn', 'text': f"It ended up somewhere, it shouldn't have!"}, user )
 		return
 
-	# nick is required, empty text is handled later
-	if len(input) < 1:
-		await _send({'cmd': 'warn', 'text': f"usage: /w $nick $text"}, user )
-		return
+	# extract nick and text from payload
+	nick, _, text = payload.partition(" ")
 
 	# remove "@" from the nick just in case
-	nick = input.pop(0)
-	nick = nick.replace("@", "")
+	if nick.startswith("@"):
+		nick = nick.replace("@", "")
 
-	# rejoin rest of the input as text again
-	text = " ".join(input)
+	# both nick and text are required
+	if not nick or not text:
+		await _send({'cmd': 'warn', 'text': f"usage: {cmd} <nick> <text>"}, user )
+		return
+
+	# TODO: Add a method to parse user-input texts
+	# strip leading and trailing whitespaces for now
+	text = text.strip()
 
 	await whisper(user, {'cmd': 'whisper', 'channel': user['channel'], 'nick': nick, 'text': text})
 
 async def whisper(user, args):
 	nick = args['nick']
 	text = args['text']
+
+	# no point in whispering if not in a channel
+	if not user['channel']:
+		return
 
 	# TODO: Add a method to parse user-input texts
 	# strip leading and trailing whitespaces for now
