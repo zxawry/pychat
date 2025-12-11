@@ -119,8 +119,9 @@ async def chat(user, args):
 	if not user['channel']:
 		return
 
-	# strip all whitespaces
-	text = " ".join(text.split())
+	# TODO: Add a method to parse user-input texts
+	# strip leading and trailing whitespaces for now
+	text = text.strip()
 	
 	data = { 'cmd': 'chat', 'nick': user['nick'], 'text': text }
 	if user['trip']:
@@ -186,10 +187,9 @@ async def whisper(user, args):
 	nick = args['nick']
 	text = args['text']
 
-	# TODO: add a method to preserve newlines while removing whitespaces
-	# NOTE: this pattern is also needed in 'chat' routine
-	# strip all whitespaces
-	text = " ".join(text.split())
+	# TODO: Add a method to parse user-input texts
+	# strip leading and trailing whitespaces for now
+	text = text.strip()
 
 	# TODO: may use 'isempty' here
 	# NOTE: this pattern is also needed somewhere else
