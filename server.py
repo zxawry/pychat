@@ -13,6 +13,7 @@ from websockets.exceptions import *
 USERS = {}
 
 TEXTS = {
+	"REPLY_NOT_FOUND": "Cannot reply to nobody",
 	"WHISPER_NOT_FOUND": "Could not find user in channel",
 	"UNKNOWN_COMMAND": "Unknown command",
 	"INVITE_SELF": "Why would you want to invite yourself?",
@@ -159,6 +160,34 @@ async def invite(user, args):
 	await _send({'cmd': 'info', 'text': f"You invited {friend['nick']} to ?{channel}"}, user)
 	await _send({'cmd': 'info', 'text': f"{user['nick']} invited you to ?{channel}"}, friend)
 
+async def _reply(user, args):
+	payload = args['text']
+
+	# extract command and text from payload
+	cmd, _, text = payload.partition(" ")
+	# double-check if the command is valid
+	if cmd != "/reply" and cmd != "/r":
+		await _send({'cmd': 'warn', 'text': f"It ended up somewhere, it shouldn't have!"}, user )
+		return
+
+	# text is required
+	if not text:
+		await _send({'cmd': 'warn', 'text': f"usage: {cmd} <text>"}, user )
+		return
+
+	# TODO: Add a method to parse user-input texts
+	# strip leading and trailing whitespaces for now
+	text = text.strip()
+
+	# TODO: Make this a little more clean
+	# a target nick for replying to is required
+	nick = user.get('reply')
+	if not nick:
+		await _send({'cmd': 'warn', 'text': TEXTS['REPLY_NOT_FOUND'] }, user)
+		return
+
+	await whisper(user, {'cmd': 'whisper', 'channel': user['channel'], 'nick': nick, 'text': text})
+
 async def _whisper(user, args):
 	payload = args['text']
 
@@ -233,6 +262,9 @@ async def whisper(user, args):
 	args['text'] = f"{user['nick']} whispered: {text}"
 	await _send(args, target)
 
+	# store nick for target user so they know who to reply to
+	target['reply'] = user['nick']
+
 async def disconnect(user):
 	if user['channel']:
 		await _broadcast({'cmd': 'onlineRemove', 'nick': user['nick'] }, user['channel'])
@@ -276,6 +308,8 @@ async def handler(websocket):
 					await ping(user, args)
 				case "/whisper" | "/w":
 					await _whisper(user, args)
+				case "/reply" | "/r":
+					await _reply(user, args)
 				case _:
 					print(f"[debug] invalid command: {args}")
 					# also warn user for inline commands
