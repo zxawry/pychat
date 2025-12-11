@@ -8,6 +8,7 @@ import base64
 import secrets
 
 from websockets.asyncio.server import serve
+from websockets.exceptions import *
 
 USERS = {}
 
@@ -270,7 +271,11 @@ async def handler(websocket):
 				case _:
 					print(f"[debug] invalid command: {args}")
 
+	except ConnectionClosed as e:
+		print(f"[debug] connection closed: {auth} -> {get_address(websocket)}")
+
 	except Exception as e:
+		print(f"[error] an unknown error occured: {auth} -> {get_address(websocket)}")
 		raise e
 
 	finally:
@@ -279,8 +284,25 @@ async def handler(websocket):
 		print(f"[debug] connection closed: {auth} -> {get_address(websocket)}")
 
 async def main():
-	async with serve(handler, "localhost", 6060):
-		await asyncio.get_running_loop().create_future() # run forever
+
+	try:
+		async with serve(handler, "127.0.0.1", 6060):
+			await asyncio.get_running_loop().create_future() # run forever
+
+	except InvalidHandshake as e:
+		print(f"[error] handshake protocol error: {e}")
+
+	except SecurityError as e:
+		print(f"[error] handshake security error: {e}")
+
+	except NegotiationError as e:
+		print(f"[error] handshake negotiation error: {e}")
+
+	except OSError as e:
+		print(f"[error] server startup/runtime error: {e}")
+
+	except Exception as e:
+		print(f"[error] an unknown error occurred: {e}")
 
 if __name__ == "__main__":
 	asyncio.run(main())
